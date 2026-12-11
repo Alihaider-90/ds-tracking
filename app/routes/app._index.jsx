@@ -1,21 +1,25 @@
 // DS TRACKING — Professional merchant admin dashboard
 // Route: app/routes/app._index.jsx
-// This is what a merchant sees when they open DS TRACKING in Shopify admin.
 //
-// React Router template — use "react-router", NOT "@remix-run/*".
-// Uses Polaris, so it looks native to Shopify admin.
-// Loader uses authenticate.admin() and real order data from the store.
+// Plans — Shopify App Pricing (set up in Partner Dashboard, NOT in code):
+//   Starter $5 = basic tracking only, NO customization
+//   Growth $15 = Starter + full customization
+//   Pro $30 = Growth + higher order limit, no DS TRACKING branding
+//   All plans: 3-day trial. No email notifications in any plan.
+//   No yearly plans.
 //
-// What it shows:
-// - Live tracking page link: https://<shop>/apps/track
-// - Stats from the most recent 20 orders: total, shipped, awaiting shipment,
-//   with tracking number
-// - Recent orders table: order, date, status, carrier, tracking number
-// - Setup checklist
-// - Branding settings (saved for real to Prisma ShopSettings —
-//   the tracking page in app/routes/proxy.jsx reads them)
-// - Free app: no billing, no plans, no redirect. Branding is free
-//   for every shop, and the dashboard always opens directly.
+// How plans are checked (Shopify's recommended way for App Pricing):
+//   Partner API activeSubscription, in ../billing.server.js.
+//   Server-only, token in .env, never in the browser.
+//
+// FIX — no automatic redirect in the loader:
+//   Redirecting from the loader to admin.shopify.com/.../pricing_plans
+//   inside the app iframe gave "admin.shopify.com refused to connect",
+//   and looped: choose plan -> back to app -> Partner check returned
+//   no subscription yet -> redirect again -> refused.
+//   So the dashboard now ALWAYS opens, with a clear banner and a
+//   top-level "View plans" button when there is no active plan.
+//   Customization stays locked until a plan is detected.
 
 import { useState } from "react";
 import { Form, useActionData, useLoaderData } from "react-router";
@@ -36,6 +40,11 @@ import {
 import enTranslations from "@shopify/polaris/locales/en.json";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import {
+  getActiveSubscription,
+  planFromSubscription,
+  pricingPageUrl,
+} from "../billing.server";
 
 const DEFAULT_SETTINGS = {
   pageTitle: "Track your order",
@@ -43,8 +52,104 @@ const DEFAULT_SETTINGS = {
   accentColor: "#4f46e5",
 };
 
+const APP_HANDLE = process.env.SHOPIFY_APP_HANDLE || "ds-tracking";
+
+async function checkPlan({ admin, session }) {
+  let shopGid = null;
+  try {
+    const shopResponse = await admin.graphql(
+      `#graphql
+      query ShopId {
+        shop {
+          id
+        }
+      }`,
+    );
+    const shopData = await shopResponse.json();
+    shopGid = shopData?.data?.shop?.id || null;
+  } catch {
+    shopGid = null;
+  }
+
+  const subscription = await getActiveSubscription({
+    appId: process.env.SHOPIFY_APP_GID,
+    shopId: shopGid,
+    partnerOrgId: process.env.SHOPIFY_PARTNER_ORG_ID,
+    partnerToken: process.env.SHOPIFY_PARTNER_API_ACCESS_TOKEN,
+  });
+
+  if (subscription) {
+    const configured = Boolean(
+      process.env.SHOPIFY_APP_GID &&
+        process.env.SHOPIFY_PARTNER_ORG_ID &&
+        process.env.SHOPIFY_PARTNER_API_ACCESS_TOKEN,
+    );
+    return { subscription, configured, ...planFromSubscription(subscription) };
+  }
+
+  // Fallback — Partner API returned nothing, but the merchant may
+  // have just picked a plan (URL has plan_handle + charge_id).
+  // Check the Admin API's activeSubscriptions as a backup.
+  // Shopify docs say not to gate ONLY on this, because it can show
+  // a plan change that is not paid for yet, but as a fallback
+  // when Partner API fails, it stops a paying shop being locked out.
+  // If Partner API later works, it takes priority above.
+  try {
+    const subResponse = await admin.graphql(
+      `#graphql
+      query ActiveSubs {
+        currentAppInstallation {
+          activeSubscriptions {
+            name
+            status
+          }
+        }
+      }`,
+    );
+    const subData = await subResponse.json();
+    const active = (subData?.data?.currentAppInstallation?.activeSubscriptions || []).find(
+      (s) => s?.status === "ACTIVE",
+    );
+    if (active?.name) {
+      const fake = { items: [{ handle: active.name.toLowerCase(), description: active.name }] };
+      return {
+        subscription: fake,
+        configured: Boolean(
+          process.env.SHOPIFY_APP_GID &&
+            process.env.SHOPIFY_PARTNER_ORG_ID &&
+            process.env.SHOPIFY_PARTNER_API_ACCESS_TOKEN,
+        ),
+        ...planFromSubscription(fake),
+      };
+    }
+  } catch (error) {
+    console.error("Admin API activeSubscriptions fallback failed:", error?.message || error);
+  }
+
+  const configured = Boolean(
+    process.env.SHOPIFY_APP_GID &&
+      process.env.SHOPIFY_PARTNER_ORG_ID &&
+      process.env.SHOPIFY_PARTNER_API_ACCESS_TOKEN,
+  );
+
+  return {
+    subscription: null,
+    configured,
+    ...planFromSubscription(null),
+  };
+}
+
 export async function loader({ request }) {
   const { admin, session } = await authenticate.admin(request);
+
+  const plan = await checkPlan({ admin, session });
+  const pricingUrl = pricingPageUrl({ shop: session?.shop, appHandle: APP_HANDLE });
+
+  // NO redirect here on purpose. See header comment.
+  // The dashboard always loads, so the merchant is never stuck
+  // in a pricing-page loop. Customization is locked by
+  // canCustomize below, and the banner + View plans button
+  // send them to Shopify's hosted pricing page, top-level.
 
   const response = await admin.graphql(
     `#graphql
@@ -93,8 +198,6 @@ export async function loader({ request }) {
   const awaiting = orders.filter((o) => o.status === "UNFULFILLED").length;
   const withTracking = orders.filter((o) => o.trackingNumber !== "—").length;
 
-  // Branding saved in Prisma, one row per shop. Fall back to defaults
-  // on a fresh install, before the merchant has saved anything.
   const savedSettings = session?.shop
     ? await prisma.shopSettings.findUnique({ where: { shop: session.shop } })
     : null;
@@ -115,13 +218,24 @@ export async function loader({ request }) {
     },
     orders,
     settings,
+    currentPlan: plan.planName,
+    planHandle: plan.planHandle,
+    canCustomize: plan.canCustomize,
+    hasSubscription: Boolean(plan.subscription),
+    planConfigured: plan.configured,
+    pricingUrl,
   };
 }
 
 export async function action({ request }) {
-  const { session } = await authenticate.admin(request);
-  const formData = await request.formData();
+  const { admin, session } = await authenticate.admin(request);
 
+  const plan = await checkPlan({ admin, session });
+  if (!plan.canCustomize) {
+    return { error: "Customization is on Growth and Pro. Upgrade your plan to change the tracking page branding." };
+  }
+
+  const formData = await request.formData();
   const pageTitle = (formData.get("pageTitle") || "").toString().trim() || DEFAULT_SETTINGS.pageTitle;
   const helpText = (formData.get("helpText") || "").toString().trim() || DEFAULT_SETTINGS.helpText;
   const accentColor = (formData.get("accentColor") || "").toString().trim() || DEFAULT_SETTINGS.accentColor;
@@ -158,15 +272,12 @@ function formatDate(iso) {
 }
 
 export default function Dashboard() {
-  const { shopName, shopDomain, stats, orders, settings } = useLoaderData();
+  const { shopName, shopDomain, stats, orders, settings, currentPlan, canCustomize, hasSubscription, planConfigured, pricingUrl } = useLoaderData();
   const actionData = useActionData();
   const saved = actionData?.saved;
+  const saveError = actionData?.error;
   const trackingUrl = shopDomain ? `https://${shopDomain}/apps/track` : "/apps/track";
 
-  // Polaris TextField needs value + onChange to let you type.
-  // defaultValue alone does not work in Polaris — that is why the
-  // fields looked empty and would not accept typing.
-  // The Form below still submits these values to the action() above.
   const [pageTitle, setPageTitle] = useState(settings?.pageTitle || "Track your order");
   const [helpText, setHelpText] = useState(
     settings?.helpText || "Enter your order number and email to see where your package is.",
@@ -204,9 +315,39 @@ export default function Dashboard() {
           </p>
         </Banner>
 
+        {!planConfigured && (
+          <Banner title="Plan check not configured" tone="warning">
+            <p>
+              The Partner API vars are missing from .env, so I could not check your plan.
+              Branding is locked until you add SHOPIFY_APP_GID, SHOPIFY_PARTNER_ORG_ID and
+              SHOPIFY_PARTNER_API_ACCESS_TOKEN to .env — add them, do not replace .env.
+            </p>
+          </Banner>
+        )}
+
+        {planConfigured && !hasSubscription && (
+          <Banner
+            title="Choose a plan to unlock DS TRACKING"
+            tone="warning"
+            action={{ content: "View plans", url: pricingUrl, external: true }}
+          >
+            <p>
+              No active plan was found for this shop. Pick Starter, Growth, or Pro on
+              Shopify's pricing page — every plan starts with a 3-day free trial.
+              Tracking still works, but customization is locked until you pick a plan.
+            </p>
+          </Banner>
+        )}
+
         {saved && (
           <Banner title="Branding saved" tone="success">
             <p>Your tracking page title, help text and colour are saved. Customers will see them at /apps/track.</p>
+          </Banner>
+        )}
+
+        {saveError && (
+          <Banner title="Could not save" tone="critical">
+            <p>{saveError}</p>
           </Banner>
         )}
 
@@ -317,11 +458,17 @@ export default function Dashboard() {
                     <Text as="h2" variant="headingMd">
                       Tracking page branding
                     </Text>
+                    {!canCustomize && (
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Customization is on Growth and Pro. Starter uses the default branding.
+                      </Text>
+                    )}
                     <TextField
                       label="Page title"
                       name="pageTitle"
                       value={pageTitle}
                       onChange={setPageTitle}
+                      disabled={!canCustomize}
                       autoComplete="off"
                     />
                     <TextField
@@ -329,6 +476,7 @@ export default function Dashboard() {
                       name="helpText"
                       value={helpText}
                       onChange={setHelpText}
+                      disabled={!canCustomize}
                       multiline={2}
                       autoComplete="off"
                     />
@@ -337,10 +485,11 @@ export default function Dashboard() {
                       name="accentColor"
                       value={accentColor}
                       onChange={setAccentColor}
+                      disabled={!canCustomize}
                       helpText="Used for buttons and the progress bar on the tracking page."
                       autoComplete="off"
                     />
-                    <Button variant="primary" submit>
+                    <Button variant="primary" submit disabled={!canCustomize}>
                       Save branding
                     </Button>
                     <Text as="p" variant="bodySm" tone="subdued">
@@ -349,6 +498,20 @@ export default function Dashboard() {
                     </Text>
                   </BlockStack>
                 </Form>
+              </Card>
+
+              <Card>
+                <BlockStack gap="300">
+                  <Text as="h2" variant="headingMd">
+                    Your plan
+                  </Text>
+                  <Text as="p">
+                    {currentPlan ? `Current plan: ${currentPlan}` : "No active plan yet"}
+                  </Text>
+                  <Button url={pricingUrl} external>
+                    View plans
+                  </Button>
+                </BlockStack>
               </Card>
 
             </BlockStack>
