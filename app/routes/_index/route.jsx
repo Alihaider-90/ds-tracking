@@ -27,9 +27,10 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
+        <h1 className={styles.heading}>DS TRACKING</h1>
         <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+          A branded order tracking page for your store, so customers can
+          check where their package is without emailing you.
         </p>
         {showForm && (
           <Form className={styles.form} method="post">
@@ -45,16 +46,17 @@ export default function App() {
         )}
         <ul className={styles.list}>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Tracking page on your store</strong>. Customers track
+            orders at yourstore.com/apps/track with their order number and
+            email.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Carrier and tracking number</strong>. Shows the carrier,
+            tracking number and delivery timeline for every shipped order.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Your branding</strong>. Customise the page title, help
+            text and accent colour to match your store.
           </li>
         </ul>
       </div>

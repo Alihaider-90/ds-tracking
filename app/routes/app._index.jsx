@@ -431,8 +431,8 @@ export default function Dashboard() {
                   />
                 )}
                 <Text as="p" variant="bodySm" tone="subdued">
-                  Test it with order #1003. The tracking page should show
-                  99 Minutos: TEST123456 for that order.
+                  Customers can look up any of these orders on your tracking
+                  page with their order number and email.
                 </Text>
               </BlockStack>
             </Card>
@@ -448,7 +448,7 @@ export default function Dashboard() {
                   <List type="bullet">
                     <List.Item>App installed on {shopName}</List.Item>
                     <List.Item>Tracking page live at /apps/track</List.Item>
-                    <List.Item>Test order #1003 works</List.Item>
+                    <List.Item>Tracking page shows carrier and tracking number</List.Item>
                     <List.Item>Add /apps/track to your store menu</List.Item>
                   </List>
                   <Button url={trackingUrl} external>
