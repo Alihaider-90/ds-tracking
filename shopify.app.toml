@@ -2,7 +2,7 @@
 
 client_id = "b1c09c0ef2847853dfd8021f3f30d0a5"
 name = "DS TRACKING"
-application_url = "https://reaching-completion-required-displaying.trycloudflare.com"
+application_url = "https://ds-tracking-production.up.railway.app"
 embedded = true
 
 [access_scopes]
@@ -71,14 +71,14 @@ api_version = "2026-10"
   query_filter = "product.status:'ACTIVE'"
 
 [auth]
-redirect_urls = [ "https://reaching-completion-required-displaying.trycloudflare.com/api/auth" ]
+redirect_urls = [ "https://ds-tracking-production.up.railway.app/api/auth" ]
 
 [build]
-include_config_on_deploy = true
-automatically_update_urls_on_dev = true
+automatically_update_urls_on_dev = false
 
 [app_proxy]
 url = "/proxy"
 subpath = "track"
 prefix = "apps"
-
+[network_access]
+allowed_sources = []
