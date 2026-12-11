@@ -12,17 +12,20 @@
 //   Partner API activeSubscription, in ../billing.server.js.
 //   Server-only, token in .env, never in the browser.
 //
-// FIX — no automatic redirect in the loader:
-//   Redirecting from the loader to admin.shopify.com/.../pricing_plans
-//   inside the app iframe gave "admin.shopify.com refused to connect",
-//   and looped: choose plan -> back to app -> Partner check returned
-//   no subscription yet -> redirect again -> refused.
-//   So the dashboard now ALWAYS opens, with a clear banner and a
-//   top-level "View plans" button when there is no active plan.
+// FIX — plans first, inside the app:
+//   If a shop has no active plan, the dashboard sends them to
+//   /app/plans (the in-app Plans page, 2nd menu item), NOT directly
+//   to admin.shopify.com. Redirecting to admin.shopify.com from
+//   the loader inside the app frame gave "admin.shopify.com
+//   refused to connect" and looped. /app/plans is inside the app,
+//   so it loads fine, and its button opens Shopify's pricing
+//   page top-level, outside the frame.
+//   Dashboard still opens normally for shops with a plan, and
+//   for shops where the plan check is not configured yet.
 //   Customization stays locked until a plan is detected.
 
 import { useState } from "react";
-import { Form, useActionData, useLoaderData } from "react-router";
+import { Form, redirect, useActionData, useLoaderData } from "react-router";
 import {
   AppProvider,
   Banner,
@@ -145,11 +148,13 @@ export async function loader({ request }) {
   const plan = await checkPlan({ admin, session });
   const pricingUrl = pricingPageUrl({ shop: session?.shop, appHandle: APP_HANDLE });
 
-  // NO redirect here on purpose. See header comment.
-  // The dashboard always loads, so the merchant is never stuck
-  // in a pricing-page loop. Customization is locked by
-  // canCustomize below, and the banner + View plans button
-  // send them to Shopify's hosted pricing page, top-level.
+  // Plans first: no active plan (and plan check is configured)
+  // -> send them to the in-app Plans page, not to admin.shopify.com.
+  // Shops with a plan, or with the check not configured yet,
+  // fall through to the dashboard below.
+  if (plan.configured && !plan.subscription) {
+    return redirect("/app/plans");
+  }
 
   const response = await admin.graphql(
     `#graphql
