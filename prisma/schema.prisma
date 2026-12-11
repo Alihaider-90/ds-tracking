@@ -1,16 +1,27 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// DS TRACKING — Prisma schema for Render + Supabase (Postgres)
+// Replace prisma/schema.prisma with this file.
+//
+// Changes from the local SQLite version:
+//   provider = "postgresql"  (was "sqlite")
+//   url = env("DATABASE_URL")  (was "file:dev.sqlite")
+//   directUrl = env("DIRECT_URL")  (new — migrations only)
+//
+// Models are unchanged: Session + ShopSettings.
+// DATABASE_URL = Supabase Transaction pooler string (port 6543,
+//   ending ?pgbouncer=true) — used by the running app.
+// DIRECT_URL = Supabase Session pooler string (port 5432) —
+//   used by `prisma migrate`, which cannot run through the
+//   transaction pooler. Both must be set locally in .env and
+//   on Render. Locally, ADD them to .env — do NOT replace .env.
 
 generator client {
   provider = "prisma-client-js"
 }
 
-// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
-// enough when changing adapters.
-// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Session {
@@ -32,6 +43,10 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// DS TRACKING branding settings, one row per shop.
+// Saved from the admin dashboard (app/routes/app._index.jsx)
+// and read by the tracking page (app/routes/proxy.jsx).
 model ShopSettings {
   shop        String   @id
   pageTitle   String   @default("Track your order")
