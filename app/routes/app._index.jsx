@@ -25,7 +25,8 @@
 //   Customization stays locked until a plan is detected.
 
 import { useState } from "react";
-import { Form, redirect, useActionData, useLoaderData } from "react-router";
+import { Form, redirect, useActionData, useLoaderData, useRouteError } from "react-router";
+import { boundary } from "@shopify/shopify-app-react-router/server";
 import {
   AppProvider,
   Banner,
@@ -527,3 +528,13 @@ export default function Dashboard() {
     </AppProvider>
   );
 }
+
+// Shopify needs React Router to catch thrown auth responses (session-token bounce),
+// otherwise a fresh install shows a blank page with "200".
+export function ErrorBoundary() {
+  return boundary.error(useRouteError());
+}
+
+export const headers = (headersArgs) => {
+  return boundary.headers(headersArgs);
+};

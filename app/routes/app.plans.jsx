@@ -17,7 +17,8 @@
 // sends them here first (see app._index.jsx loader).
 // This page itself never redirects, so there is no loop.
 
-import { useLoaderData, useNavigate } from "react-router";
+import { useLoaderData, useNavigate, useRouteError } from "react-router";
+import { boundary } from "@shopify/shopify-app-react-router/server";
 import {
   AppProvider,
   Banner,
@@ -234,3 +235,13 @@ export default function Plans() {
     </AppProvider>
   );
 }
+
+// Shopify needs React Router to catch thrown auth responses (session-token bounce),
+// otherwise a fresh install shows a blank page with "200".
+export function ErrorBoundary() {
+  return boundary.error(useRouteError());
+}
+
+export const headers = (headersArgs) => {
+  return boundary.headers(headersArgs);
+};
