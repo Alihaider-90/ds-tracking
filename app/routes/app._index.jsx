@@ -154,7 +154,14 @@ export async function loader({ request }) {
   // Shops with a plan, or with the check not configured yet,
   // fall through to the dashboard below.
   if (plan.configured && !plan.subscription) {
-    return redirect("/app/plans");
+    const url = new URL(request.url);
+    const params = new URLSearchParams();
+    for (const key of ["shop", "host", "embedded"]) {
+      const value = url.searchParams.get(key);
+      if (value) params.set(key, value);
+    }
+    const query = params.toString();
+    return redirect(query ? `/app/plans?${query}` : "/app/plans");
   }
 
   const response = await admin.graphql(
