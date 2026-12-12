@@ -36,6 +36,7 @@ export async function getActiveSubscription({ appId, shopId, partnerOrgId, partn
   try {
     const response = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(5000),
       headers: {
         "Content-Type": "application/json",
         "X-Shopify-Access-Token": partnerToken,
